@@ -42,6 +42,22 @@ struct SettingsView: View {
                     Text("Usa la IP local de tu PC o Mac donde corre el servidor Python (puerto 8000), por ejemplo: http://192.168.1.15:8000")
                 }
 
+                Section {
+                    Toggle("Agregar cada descarga a Spotify", isOn: $viewModel.spotifyAutoAdd)
+
+                    TextField("Enlace o ID de la Playlist", text: $viewModel.spotifyPlaylistID)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    SecureField("Spotify Access Token (OAuth)", text: $viewModel.spotifyAccessToken)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("Playlist de Spotify")
+                } footer: {
+                    Text("Pega el enlace de tu playlist de Spotify y un Access Token con permisos playlist-modify-public / playlist-modify-private.")
+                }
+
                 Section("Acerca de") {
                     LabeledContent("Versión", value: "1.0.0")
                     LabeledContent("Archivos guardados", value: "\(viewModel.downloadedFiles.count)")

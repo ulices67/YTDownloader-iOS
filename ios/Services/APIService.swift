@@ -57,6 +57,47 @@ final class APIService: NSObject {
         return try JSONDecoder().decode(VideoInfo.self, from: data)
     }
 
+    func addToSpotifyPlaylist(
+        baseURL: String,
+        token: String,
+        playlistID: String,
+        sourceURL: String,
+        title: String
+    ) async throws -> String {
+        guard let url = URL(string: "\(baseURL.trimmingCharacters(in: .whitespacesAndNewlines))/api/spotify/add-to-playlist") else {
+            throw APIError.invalidServerURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        let body: [String: String] = [
+            "token": token,
+            "playlist_id": playlistID,
+            "source_url": sourceURL,
+            "title": title
+        ]
+        request.httpBody = try JSONEncoder().encode(body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+
+        if !(200...299).contains(http.statusCode) {
+            if let errObj = try? JSONDecoder().decode([String: String].self, from: data),
+               let detail = errObj["detail"] {
+                throw APIError.serverError(detail)
+            }
+            throw APIError.serverError("Error al agregar a Spotify (código \(http.statusCode))")
+        }
+
+        if let resObj = try? JSONDecoder().decode([String: String].self, from: data),
+           let track = resObj["track"] {
+            return track
+        }
+        return title
+    }
+
     func downloadMedia(
         baseURL: String,
         youtubeURL: String,

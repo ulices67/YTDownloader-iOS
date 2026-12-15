@@ -5,6 +5,9 @@ import UIKit
 @MainActor
 final class DownloaderViewModel: ObservableObject {
     @AppStorage("serverBaseURL") var serverBaseURL: String = "http://192.168.1.100:8000"
+    @AppStorage("spotifyAutoAdd") var spotifyAutoAdd: Bool = false
+    @AppStorage("spotifyPlaylistID") var spotifyPlaylistID: String = ""
+    @AppStorage("spotifyAccessToken") var spotifyAccessToken: String = ""
 
     @Published var urlInput: String = ""
     @Published var selectedFormat: MediaFormat = .mp3 {
@@ -93,6 +96,23 @@ final class DownloaderViewModel: ObservableObject {
 
             statusMessage = "Guardado: \(savedURL.lastPathComponent)"
             loadDownloadedFiles()
+
+            if spotifyAutoAdd,
+               !spotifyAccessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               !spotifyPlaylistID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                do {
+                    let addedTrack = try await api.addToSpotifyPlaylist(
+                        baseURL: serverBaseURL,
+                        token: spotifyAccessToken,
+                        playlistID: spotifyPlaylistID,
+                        sourceURL: trimmed,
+                        title: title
+                    )
+                    statusMessage = "Guardado y agregado a Spotify: \(addedTrack)"
+                } catch {
+                    errorMessage = "Descargado, pero falló Spotify: \(error.localizedDescription)"
+                }
+            }
         } catch {
             statusMessage = nil
             errorMessage = error.localizedDescription

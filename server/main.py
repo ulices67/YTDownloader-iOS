@@ -3,15 +3,88 @@ import os
 import re
 import shutil
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 import yt_dlp
 
 app = FastAPI(title="YTDownloader iOS Backend")
+
+
+class SpotifyPlaylistRequest(BaseModel):
+    token: str
+    playlist_id: str
+    source_url: str
+    title: str = ""
+
+
+def extract_spotify_id(value: str, kind: str) -> str | None:
+    pattern = rf"open\.spotify\.com/(?:intl-[a-z]+/)?{kind}/([A-Za-z0-9]+)"
+    match = re.search(pattern, value)
+    if match:
+        return match.group(1)
+    cleaned = value.strip()
+    if re.fullmatch(r"[A-Za-z0-9]{15,30}", cleaned):
+        return cleaned
+    return None
+
+
+@app.post("/api/spotify/add-to-playlist")
+def add_to_spotify_playlist(payload: SpotifyPlaylistRequest):
+    token = payload.token.strip()
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="Falta el Access Token de Spotify.")
+
+    playlist_id = extract_spotify_id(payload.playlist_id, "playlist")
+    if not playlist_id:
+        raise HTTPException(status_code=400, detail="ID o enlace de playlist de Spotify inválido.")
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+
+    # 1. Determine Spotify track URI (direct from URL or via Spotify Search)
+    track_id = extract_spotify_id(payload.source_url, "track")
+    track_name = payload.title
+
+    if not track_id:
+        query = payload.title.strip()
+        if not query:
+            raise HTTPException(status_code=400, detail="No hay título para buscar la canción en Spotify.")
+        search_url = (
+            "https://api.spotify.com/v1/search?"
+            + urllib.parse.urlencode({"q": query, "type": "track", "limit": 1})
+        )
+        req = urllib.request.Request(search_url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                items = data.get("tracks", {}).get("items", [])
+                if not items:
+                    raise HTTPException(status_code=404, detail="No se encontró la canción en Spotify.")
+                track_id = items[0]["id"]
+                track_name = items[0].get("name", track_name)
+        except urllib.error.HTTPError as exc:
+            raise HTTPException(status_code=exc.code, detail=f"Error de Spotify al buscar ({exc.code}). Revisa tu token.")
+
+    # 2. Add track to playlist
+    add_url = f"https://api.spotify.com/v1/playlists/{playlist_id}/tracks"
+    body = json.dumps({"uris": [f"spotify:track:{track_id}"]}).encode("utf-8")
+    req = urllib.request.Request(add_url, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            resp.read()
+        return {"status": "added", "track": track_name or track_id, "playlist_id": playlist_id}
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(status_code=exc.code, detail=f"No se pudo agregar a la playlist ({exc.code}). Verifica permisos del token.")
 
 
 def is_spotify_url(url: str) -> bool:
