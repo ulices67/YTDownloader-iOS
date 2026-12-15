@@ -1,0 +1,53 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject private var viewModel: DownloaderViewModel
+    @State private var connectionStatus: String?
+    @State private var isTesting = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("http://192.168.1.100:8000", text: $viewModel.serverBaseURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+
+                    Button {
+                        Task {
+                            isTesting = true
+                            let ok = await viewModel.testConnection()
+                            connectionStatus = ok ? "Conectado correctamente" : "No se pudo conectar al servidor"
+                            isTesting = false
+                        }
+                    } label: {
+                        HStack {
+                            Text("Probar conexión")
+                            Spacer()
+                            if isTesting {
+                                ProgressView()
+                            }
+                        }
+                    }
+
+                    if let connectionStatus {
+                        Text(connectionStatus)
+                            .font(.footnote)
+                            .foregroundStyle(connectionStatus.contains("correctamente") ? .green : .red)
+                    }
+                } header: {
+                    Text("Servidor Backend (yt-dlp)")
+                } footer: {
+                    Text("Usa la IP local de tu PC o Mac donde corre el servidor Python (puerto 8000), por ejemplo: http://192.168.1.15:8000")
+                }
+
+                Section("Acerca de") {
+                    LabeledContent("Versión", value: "1.0.0")
+                    LabeledContent("Archivos guardados", value: "\(viewModel.downloadedFiles.count)")
+                }
+            }
+            .navigationTitle("Ajustes")
+        }
+    }
+}
