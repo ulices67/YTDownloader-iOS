@@ -1,10 +1,11 @@
 import AuthenticationServices
+import CryptoKit
 import Foundation
 import UIKit
 
 @MainActor
 final class SpotifyAuthService: NSObject, ASWebAuthenticationPresentationContextProviding {
-    static let clientID = "74ce8f0ebbeb4ecdb05530fe591770d6"
+    static let clientID = "02a038c4cd2842439baa167e023d12cc"
     static let redirectURI = "ytdownloader://callback"
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
@@ -14,12 +15,37 @@ final class SpotifyAuthService: NSObject, ASWebAuthenticationPresentationContext
             .first { $0.isKeyWindow } ?? ASPresentationAnchor()
     }
 
+    private func generateCodeVerifier() -> String {
+        var bytes = [UInt8](repeating: 0, count: 64)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private func generateCodeChallenge(from verifier: String) -> String {
+        let data = Data(verifier.utf8)
+        let digest = SHA256.hash(data: data)
+        return Data(digest)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
     func authorize() async throws -> String {
+        let verifier = generateCodeVerifier()
+        let challenge = generateCodeChallenge(from: verifier)
+
         var components = URLComponents(string: "https://accounts.spotify.com/authorize")!
         components.queryItems = [
             URLQueryItem(name: "client_id", value: Self.clientID),
-            URLQueryItem(name: "response_type", value: "token"),
+            URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "code_challenge", value: challenge),
             URLQueryItem(name: "scope", value: "playlist-modify-public playlist-modify-private"),
             URLQueryItem(name: "show_dialog", value: "true")
         ]
@@ -28,7 +54,7 @@ final class SpotifyAuthService: NSObject, ASWebAuthenticationPresentationContext
             throw URLError(.badURL)
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
+        let code: String = try await withCheckedThrowingContinuation { continuation in
             let session = ASWebAuthenticationSession(
                 url: authURL,
                 callbackURLScheme: "ytdownloader"
@@ -39,30 +65,51 @@ final class SpotifyAuthService: NSObject, ASWebAuthenticationPresentationContext
                 }
 
                 guard let callbackURL,
-                      let fragment = callbackURL.fragment else {
-                    continuation.resume(throwing: APIError.serverError("No se recibió el token de Spotify."))
+                      let comps = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
+                      let code = comps.queryItems?.first(where: { $0.name == "code" })?.value,
+                      !code.isEmpty else {
+                    let errMsg = URLComponents(url: callbackURL ?? URL(string: "ytdownloader://")!, resolvingAgainstBaseURL: false)?
+                        .queryItems?.first(where: { $0.name == "error" })?.value ?? "No se recibió el código de Spotify."
+                    continuation.resume(throwing: APIError.serverError(errMsg))
                     return
                 }
 
-                let params = fragment
-                    .split(separator: "&")
-                    .reduce(into: [String: String]()) { dict, pair in
-                        let parts = pair.split(separator: "=", maxSplits: 1)
-                        if parts.count == 2 {
-                            dict[String(parts[0])] = String(parts[1]).removingPercentEncoding
-                        }
-                    }
-
-                if let token = params["access_token"], !token.isEmpty {
-                    continuation.resume(returning: token)
-                } else {
-                    continuation.resume(throwing: APIError.serverError("Spotify no devolvió un access_token."))
-                }
+                continuation.resume(returning: code)
             }
 
             session.presentationContextProvider = self
             session.prefersEphemeralWebBrowserSession = false
             session.start()
         }
+
+        return try await exchangeCodeForToken(code: code, verifier: verifier)
+    }
+
+    private func exchangeCodeForToken(code: String, verifier: String) async throws -> String {
+        let tokenURL = URL(string: "https://accounts.spotify.com/api/token")!
+        var request = URLRequest(url: tokenURL)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+
+        var bodyComps = URLComponents()
+        bodyComps.queryItems = [
+            URLQueryItem(name: "client_id", value: Self.clientID),
+            URLQueryItem(name: "grant_type", value: "authorization_code"),
+            URLQueryItem(name: "code", value: code),
+            URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
+            URLQueryItem(name: "code_verifier", value: verifier)
+        ]
+        request.httpBody = bodyComps.percentEncodedQuery?.data(using: .utf8)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw APIError.serverError("No se pudo intercambiar el código por el token.")
+        }
+
+        struct TokenResponse: Decodable {
+            let access_token: String
+        }
+        let decoded = try JSONDecoder().decode(TokenResponse.self, from: data)
+        return decoded.access_token
     }
 }
