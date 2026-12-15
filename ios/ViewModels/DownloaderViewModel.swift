@@ -25,6 +25,11 @@ final class DownloaderViewModel: ObservableObject {
 
     private let api = APIService()
 
+    var isSpotifyLink: Bool {
+        let lower = urlInput.lowercased()
+        return lower.contains("open.spotify.com") || lower.contains("spotify.link")
+    }
+
     init() {
         loadDownloadedFiles()
     }
@@ -38,7 +43,7 @@ final class DownloaderViewModel: ObservableObject {
     func fetchInfo() async {
         let trimmed = urlInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorMessage = "Pega un enlace de YouTube primero."
+            errorMessage = "Pega un enlace de YouTube o Spotify primero."
             return
         }
 
@@ -58,7 +63,7 @@ final class DownloaderViewModel: ObservableObject {
     func startDownload() async {
         let trimmed = urlInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorMessage = "Pega un enlace de YouTube primero."
+            errorMessage = "Pega un enlace de YouTube o Spotify primero."
             return
         }
 

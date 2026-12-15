@@ -9,11 +9,23 @@ struct DownloadView: View {
                 VStack(spacing: 20) {
                     // Input de URL
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Enlace de YouTube")
-                            .font(.headline)
+                        HStack {
+                            Text("Enlace de YouTube o Spotify")
+                                .font(.headline)
+                            Spacer()
+                            if viewModel.isSpotifyLink {
+                                Label("Spotify", systemImage: "music.note.list")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.green.opacity(0.18))
+                                    .foregroundStyle(.green)
+                                    .clipShape(Capsule())
+                            }
+                        }
 
                         HStack(spacing: 8) {
-                            TextField("https://youtube.com/watch?v=...", text: $viewModel.urlInput)
+                            TextField("YouTube o open.spotify.com/track/...", text: $viewModel.urlInput)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .keyboardType(.URL)
