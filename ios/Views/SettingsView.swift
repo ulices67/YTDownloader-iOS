@@ -4,6 +4,8 @@ struct SettingsView: View {
     @EnvironmentObject private var viewModel: DownloaderViewModel
     @State private var connectionStatus: String?
     @State private var isTesting = false
+    @State private var spotifyAuthStatus: String?
+    private let spotifyAuth = SpotifyAuthService()
 
     var body: some View {
         NavigationStack {
@@ -52,6 +54,27 @@ struct SettingsView: View {
                     SecureField("Spotify Access Token (OAuth)", text: $viewModel.spotifyAccessToken)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+
+                    Button {
+                        Task {
+                            do {
+                                let token = try await spotifyAuth.authorize()
+                                viewModel.spotifyAccessToken = token
+                                spotifyAuthStatus = "Conectado con Spotify"
+                            } catch {
+                                spotifyAuthStatus = "Error: \(error.localizedDescription)"
+                            }
+                        }
+                    } label: {
+                        Label("Conectar con Spotify", systemImage: "person.badge.key.fill")
+                            .foregroundStyle(.green)
+                    }
+
+                    if let spotifyAuthStatus {
+                        Text(spotifyAuthStatus)
+                            .font(.footnote)
+                            .foregroundStyle(spotifyAuthStatus.contains("Conectado") ? .green : .red)
+                    }
                 } header: {
                     Text("Playlist de Spotify")
                 } footer: {
