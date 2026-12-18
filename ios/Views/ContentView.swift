@@ -13,6 +13,11 @@ struct ContentView: View {
                     Label("Biblioteca", systemImage: "folder.fill")
                 }
 
+            CameraRecorderView()
+                .tabItem {
+                    Label("Grabar", systemImage: "video.fill")
+                }
+
             SettingsView()
                 .tabItem {
                     Label("Ajustes", systemImage: "gearshape.fill")
