@@ -89,7 +89,10 @@ struct MediaPlayerSheet: View {
             .navigationTitle(file.name)
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+                try? AVAudioSession.sharedInstance().setActive(true)
                 let avPlayer = AVPlayer(url: file.fileURL)
+                avPlayer.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
                 self.player = avPlayer
                 avPlayer.play()
             }

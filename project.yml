@@ -25,6 +25,8 @@ targets:
           NSAllowsLocalNetworking: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        UIBackgroundModes:
+          - audio
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - ytdownloader

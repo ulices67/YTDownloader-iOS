@@ -24,7 +24,7 @@ class SpotifyPlaylistRequest(BaseModel):
 
 
 def extract_spotify_id(value: str, kind: str) -> str | None:
-    pattern = rf"open\.spotify\.com/(?:intl-[a-z]+/)?{kind}/([A-Za-z0-9]+)"
+    pattern = rf"(?:open\.spotify\.com/(?:intl-[a-z]+/)?{kind}/|spotify:{kind}:)([A-Za-z0-9]+)"
     match = re.search(pattern, value)
     if match:
         return match.group(1)
@@ -32,6 +32,12 @@ def extract_spotify_id(value: str, kind: str) -> str | None:
     if re.fullmatch(r"[A-Za-z0-9]{15,30}", cleaned):
         return cleaned
     return None
+
+
+def clean_search_title(title: str) -> str:
+    cleaned = re.sub(r"[\(\[][^\)\]]*(official|video|audio|lyrics|letra|hd|4k|mv|visualizer)[^\)\]]*[\)\]]", "", title, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned or title
 
 
 @app.post("/api/spotify/add-to-playlist")
@@ -56,7 +62,7 @@ def add_to_spotify_playlist(payload: SpotifyPlaylistRequest):
     track_name = payload.title
 
     if not track_id:
-        query = payload.title.strip()
+        query = clean_search_title(payload.title.strip())
         if not query:
             raise HTTPException(status_code=400, detail="No hay título para buscar la canción en Spotify.")
         search_url = (
