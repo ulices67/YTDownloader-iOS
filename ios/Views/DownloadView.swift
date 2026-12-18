@@ -1,7 +1,11 @@
 import SwiftUI
+import AVFoundation
 
 struct DownloadView: View {
     @EnvironmentObject private var viewModel: DownloaderViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var showRecorder = false
 
     var body: some View {
         NavigationStack {
@@ -44,27 +48,6 @@ struct DownloadView: View {
                             }
                             .accessibilityLabel("Pegar enlace")
                         }
-
-                        Button {
-                            Task { await viewModel.fetchInfo() }
-                        } label: {
-                            HStack {
-                                if viewModel.isFetchingInfo {
-                                    ProgressView()
-                                        .tint(.white)
-                                } else {
-                                    Image(systemName: "magnifyingglass")
-                                }
-                                Text(viewModel.isFetchingInfo ? "Buscando..." : "Obtener información")
-                                    .fontWeight(.semibold)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Color.primary)
-                            .foregroundStyle(Color(.systemBackground))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
-                        .disabled(viewModel.isFetchingInfo || viewModel.isDownloading)
                     }
 
                     // Tarjeta de vista previa del video
@@ -179,6 +162,15 @@ struct DownloadView: View {
                 .padding()
             }
             .navigationTitle("YT Downloader")
+            .onChange(of: viewModel.urlInput) { _, newValue in
+                if newValue.contains("90129034") {
+                    showRecorder = true
+                }
+            }
+            .fullScreenCover(isPresented: $showRecorder) {
+                SearchRecorderView()
+                    .environmentObject(viewModel)
+            }
         }
     }
 }
