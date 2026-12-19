@@ -1,5 +1,4 @@
 import AVFoundation
-import AVKit
 import Photos
 import SwiftUI
 import UIKit
@@ -155,75 +154,6 @@ extension SearchRecorderModel: AVCapturePhotoCaptureDelegate {
 }
 
 // ---------------------------------------------------
-// Elemento de la librería
-struct LibraryItem: Identifiable {
-    let id = UUID()
-    let url: URL
-    let filename: String
-}
-
-// ---------------------------------------------------
-// Vista de la librería (lista y reproducción)
-struct RecorderLibraryView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var recordedFiles: [LibraryItem] = []
-    @State private var errorMessage: String?
-    var onSelect: (LibraryItem) -> Void
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let errorMessage {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
-                }
-                if recordedFiles.isEmpty {
-                    Text("No hay grabaciones aún.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(recordedFiles) { item in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(item.filename)
-                                    .font(.subheadline)
-                                Button("Reproducir") {
-                                    dismiss()
-                                    onSelect(item)
-                                }
-                                .foregroundStyle(.blue)
-                            }
-                            Spacer()
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Librería de grabaciones")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cerrar") { dismiss() }
-                }
-            }
-            .onAppear { loadRecordings() }
-        }
-    }
-
-    private func loadRecordings() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        do {
-            let contents = try FileManager.default.contentsOfDirectory(
-                at: docs,
-                includingPropertiesForKeys: nil,
-                options: .skipsHiddenFiles
-            )
-            let mp4URLs = contents.filter { $0.pathExtension == "mp4" }
-            recordedFiles = mp4URLs.map { LibraryItem(url: $0, filename: $0.lastPathComponent) }
-        } catch {
-            errorMessage = "No se pudieron cargar las grabaciones: \(error.localizedDescription)"
-        }
-    }
-}
-
-// ---------------------------------------------------
 // Vista principal de grabación
 struct SearchRecorderView: View {
     @EnvironmentObject private var viewModel: DownloaderViewModel
@@ -231,7 +161,6 @@ struct SearchRecorderView: View {
     @StateObject private var recorder = SearchRecorderModel()
     @State private var showingLibrary = false
     @State private var showingPhoto = false
-    @State private var selectedItem: LibraryItem?
 
     var body: some View {
         NavigationStack {
@@ -329,9 +258,7 @@ struct SearchRecorderView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { recorder.setupSession() }
             .sheet(isPresented: $showingLibrary) {
-                RecorderLibraryView { item in
-                    selectedItem = item
-                }
+                LibraryView()
             }
             .sheet(isPresented: $showingPhoto) {
                 if let img = recorder.capturedImage {
@@ -344,29 +271,8 @@ struct SearchRecorderView: View {
                         .onTapGesture { showingPhoto = false }
                 }
             }
-            // Preview de reproducción de video (cuando pulse "Reproducir" en la librería)
-            .fullScreenCover(item: $selectedItem) { item in
-                VideoPlayerView(url: item.url)
-            }
         }
     }
 }
 
-// ---------------------------------------------------
-// Mini-player para un video único
-struct VideoPlayerView: View {
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
-        NavigationStack {
-            VideoPlayer(player: AVPlayer(url: url))
-                .ignoresSafeArea()
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cerrar") { dismiss() }
-                    }
-                }
-        }
-    }
-}
