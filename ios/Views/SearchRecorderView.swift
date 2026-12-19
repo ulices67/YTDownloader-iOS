@@ -1,16 +1,20 @@
 import AVFoundation
+import Photos
 import SwiftUI
+import UIKit
 
 @MainActor
-final class SearchRecorderModel: NSObject, ObservableObject {
+final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate {
     @Published var isRecording = false
     @Published var isUsingFrontCamera = false
     @Published var statusMessage: String?
     @Published var errorMessage: String?
     @Published var elapsedSeconds = 0
+    @Published var capturedImage: UIImage?
 
     let session = AVCaptureSession()
     private var movieOutput = AVCaptureMovieFileOutput()
+    private var photoOutput: AVCapturePhotoOutput?
     private var currentVideoInput: AVCaptureDeviceInput?
     private var timer: Timer?
     private var isConfigured = false
@@ -44,6 +48,12 @@ final class SearchRecorderModel: NSObject, ObservableObject {
 
         if session.canAddOutput(movieOutput) {
             session.addOutput(movieOutput)
+        }
+
+        // Add photo output if not nil
+        photoOutput = AVCapturePhotoOutput()
+        if let photoOutput = photoOutput, session.canAddOutput(photoOutput) {
+            session.addOutput(photoOutput)
         }
 
         session.commitConfiguration()
@@ -101,9 +111,14 @@ final class SearchRecorderModel: NSObject, ObservableObject {
             }
         }
     }
-}
 
-extension SearchRecorderModel: AVCaptureFileOutputRecordingDelegate {
+    func capturePhoto() {
+        guard let photoOutput = photoOutput else { return }
+        let settings = AVCapturePhotoSettings()
+        photoOutput.capturePhoto(with: settings, delegate: self)
+    }
+
+    // MARK: - AVCaptureFileOutputRecordingDelegate
     nonisolated func fileOutput(
         _ output: AVCaptureFileOutput,
         didFinishRecordingTo outputFileURL: URL,
@@ -120,9 +135,88 @@ extension SearchRecorderModel: AVCaptureFileOutputRecordingDelegate {
     }
 }
 
+// Extension to conform photo capture delegate
+extension SearchRecorderModel: AVCapturePhotoCaptureDelegate {
+    nonisolated func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishProcessingPhoto photo: AVCapturePhoto,
+        error: Error?
+    ) {
+        let photoData = photo.fileDataRepresentation()
+        Task { @MainActor in
+            if let error {
+                self.errorMessage = "Error al capturar foto: \(error.localizedDescription)"
+            } else if let data = photoData, let image = UIImage(data: data) {
+                self.capturedImage = image
+                // Save to photo library
+                UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+            }
+        }
+    }
+}
+
+struct LibraryItem: Identifiable {
+    let id = UUID()
+    let url: URL
+    let filename: String
+}
+
+struct RecorderLibraryView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var recordedFiles: [LibraryItem] = []
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let errorMessage {
+                    Text(errorMessage)
+                        .foregroundStyle(.red)
+                }
+                if recordedFiles.isEmpty {
+                    Text("No hay grabaciones aún.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(recordedFiles) { item in
+                        VStack(alignment: .leading) {
+                            Text(item.filename)
+                                .font(.subheadline)
+                            Button("Reproducir") {
+                                // placeholder: open player
+                            }
+                            .foregroundStyle(.blue)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Librería de grabaciones")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cerrar") { dismiss() }
+                }
+            }
+            .onAppear { loadRecordings() }
+        }
+    }
+
+    private func loadRecordings() {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        do {
+            let contents = try FileManager.default.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+            let mp4URLs = contents.filter { $0.pathExtension == "mp4" }
+            recordedFiles = mp4URLs.map { LibraryItem(url: $0, filename: $0.lastPathComponent) }
+        } catch {
+            errorMessage = "No se pudieron cargar las grabaciones: \(error.localizedDescription)"
+        }
+    }
+}
+
 struct SearchRecorderView: View {
     @EnvironmentObject private var viewModel: DownloaderViewModel
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var recorder = SearchRecorderModel()
+    @State private var showingLibrary = false
+    @State private var showingPhoto = false
 
     var body: some View {
         NavigationStack {
@@ -192,12 +286,48 @@ struct SearchRecorderView: View {
                         }
                     }
                     .padding(.bottom, 24)
+
+                    // Additional action bar
+                    HStack(spacing: 30) {
+                        Button("Ver biblioteca") {
+                            showingLibrary = true
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+
+                        Button("Tomar foto") {
+                            recorder.capturePhoto()
+                            showingPhoto = true
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+
+                        Button("Menú principal") {
+                            dismiss()
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                    }
                 }
             }
             .navigationTitle("Grabar")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 recorder.setupSession()
+            }
+            .sheet(isPresented: $showingLibrary) {
+                RecorderLibraryView()
+            }
+            .sheet(isPresented: $showingPhoto) {
+                if let img = recorder.capturedImage {
+                    Image(uiImage: img)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.black)
+                        .ignoresSafeArea()
+                        .onTapGesture { showingPhoto = false }
+                }
             }
         }
     }

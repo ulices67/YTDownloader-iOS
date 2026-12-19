@@ -29,6 +29,7 @@ targets:
           - audio
         NSCameraUsageDescription: "YTDownloader necesita acceso a la cámara para grabar videos."
         NSMicrophoneUsageDescription: "YTDownloader necesita acceso al micrófono para grabar audio."
+        NSPhotoLibraryAddUsageDescription: "YTDownloader necesita permiso para guardar fotos en tu galería."
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - ytdownloader
