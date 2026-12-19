@@ -1,8 +1,11 @@
 import AVFoundation
+import AVKit
 import Photos
 import SwiftUI
 import UIKit
 
+// ---------------------------------------------------
+// Modelo de grabación (añadido soporte para foto y preview)
 @MainActor
 final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate {
     @Published var isRecording = false
@@ -26,13 +29,13 @@ final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutput
         session.beginConfiguration()
         session.sessionPreset = .high
 
+        // --- Cámaras ---
         if let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
            let videoInput = try? AVCaptureDeviceInput(device: videoDevice),
            session.canAddInput(videoInput) {
             session.addInput(videoInput)
             currentVideoInput = videoInput
         }
-
         if let videoDeviceFront = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
            let videoInputFront = try? AVCaptureDeviceInput(device: videoDeviceFront),
            session.canAddInput(videoInputFront) {
@@ -40,17 +43,17 @@ final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutput
             currentVideoInput = videoInputFront
         }
 
+        // --- Audio ---
         if let audioDevice = AVCaptureDevice.default(for: .audio),
            let audioInput = try? AVCaptureDeviceInput(device: audioDevice),
            session.canAddInput(audioInput) {
             session.addInput(audioInput)
         }
 
+        // --- Outputs ---
         if session.canAddOutput(movieOutput) {
             session.addOutput(movieOutput)
         }
-
-        // Add photo output if not nil
         photoOutput = AVCapturePhotoOutput()
         if let photoOutput = photoOutput, session.canAddOutput(photoOutput) {
             session.addOutput(photoOutput)
@@ -58,9 +61,7 @@ final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutput
 
         session.commitConfiguration()
 
-        Task.detached { [session] in
-            session.startRunning()
-        }
+        Task.detached { [session] in session.startRunning() }
     }
 
     func switchCamera() {
@@ -74,15 +75,15 @@ final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutput
         }
 
         session.beginConfiguration()
-        if let currentVideoInput {
-            session.removeInput(currentVideoInput)
+        if let current = currentVideoInput {
+            session.removeInput(current)
         }
         if session.canAddInput(newInput) {
             session.addInput(newInput)
             currentVideoInput = newInput
             isUsingFrontCamera.toggle()
-        } else if let currentVideoInput, session.canAddInput(currentVideoInput) {
-            session.addInput(currentVideoInput)
+        } else if let current = currentVideoInput, session.canAddInput(current) {
+            session.addInput(current)
         }
         session.commitConfiguration()
     }
@@ -105,9 +106,7 @@ final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutput
             movieOutput.startRecording(to: outputURL, recordingDelegate: self)
             isRecording = true
             timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    self?.elapsedSeconds += 1
-                }
+                Task { @MainActor in self?.elapsedSeconds += 1 }
             }
         }
     }
@@ -118,7 +117,8 @@ final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutput
         photoOutput.capturePhoto(with: settings, delegate: self)
     }
 
-    // MARK: - AVCaptureFileOutputRecordingDelegate
+    // MARK: - Delegates
+
     nonisolated func fileOutput(
         _ output: AVCaptureFileOutput,
         didFinishRecordingTo outputFileURL: URL,
@@ -135,7 +135,7 @@ final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutput
     }
 }
 
-// Extension to conform photo capture delegate
+// Photo delegate
 extension SearchRecorderModel: AVCapturePhotoCaptureDelegate {
     nonisolated func photoOutput(
         _ output: AVCapturePhotoOutput,
@@ -148,23 +148,27 @@ extension SearchRecorderModel: AVCapturePhotoCaptureDelegate {
                 self.errorMessage = "Error al capturar foto: \(error.localizedDescription)"
             } else if let data = photoData, let image = UIImage(data: data) {
                 self.capturedImage = image
-                // Save to photo library
                 UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
             }
         }
     }
 }
 
+// ---------------------------------------------------
+// Elemento de la librería
 struct LibraryItem: Identifiable {
     let id = UUID()
     let url: URL
     let filename: String
 }
 
+// ---------------------------------------------------
+// Vista de la librería (lista y reproducción)
 struct RecorderLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var recordedFiles: [LibraryItem] = []
     @State private var errorMessage: String?
+    var onSelect: (LibraryItem) -> Void
 
     var body: some View {
         NavigationStack {
@@ -178,13 +182,17 @@ struct RecorderLibraryView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(recordedFiles) { item in
-                        VStack(alignment: .leading) {
-                            Text(item.filename)
-                                .font(.subheadline)
-                            Button("Reproducir") {
-                                // placeholder: open player
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(item.filename)
+                                    .font(.subheadline)
+                                Button("Reproducir") {
+                                    dismiss()
+                                    onSelect(item)
+                                }
+                                .foregroundStyle(.blue)
                             }
-                            .foregroundStyle(.blue)
+                            Spacer()
                         }
                     }
                 }
@@ -202,7 +210,11 @@ struct RecorderLibraryView: View {
     private func loadRecordings() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         do {
-            let contents = try FileManager.default.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+            let contents = try FileManager.default.contentsOfDirectory(
+                at: docs,
+                includingPropertiesForKeys: nil,
+                options: .skipsHiddenFiles
+            )
             let mp4URLs = contents.filter { $0.pathExtension == "mp4" }
             recordedFiles = mp4URLs.map { LibraryItem(url: $0, filename: $0.lastPathComponent) }
         } catch {
@@ -211,20 +223,25 @@ struct RecorderLibraryView: View {
     }
 }
 
+// ---------------------------------------------------
+// Vista principal de grabación
 struct SearchRecorderView: View {
     @EnvironmentObject private var viewModel: DownloaderViewModel
     @Environment(\.dismiss) private var dismiss
     @StateObject private var recorder = SearchRecorderModel()
     @State private var showingLibrary = false
     @State private var showingPhoto = false
+    @State private var selectedItem: LibraryItem?
 
     var body: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
-                Color.black
-                    .ignoresSafeArea(.all)
+                // 1️⃣ Preview de cámara (llena toda la pantalla, usando CameraPreviewView existente)
+                CameraPreviewView(session: recorder.session)
+                    .ignoresSafeArea()
 
                 VStack(spacing: 12) {
+                    // Mensajes de status / error
                     if let status = recorder.statusMessage {
                         Text(status)
                             .font(.footnote.bold())
@@ -233,7 +250,6 @@ struct SearchRecorderView: View {
                             .background(.ultraThinMaterial)
                             .clipShape(Capsule())
                     }
-
                     if let error = recorder.errorMessage {
                         Text(error)
                             .font(.footnote.bold())
@@ -244,6 +260,7 @@ struct SearchRecorderView: View {
                             .clipShape(Capsule())
                     }
 
+                    // Cronómetro mientras graba
                     if recorder.isRecording {
                         Text(String(format: "%02d:%02d", recorder.elapsedSeconds / 60, recorder.elapsedSeconds % 60))
                             .font(.headline.monospacedDigit())
@@ -254,6 +271,7 @@ struct SearchRecorderView: View {
                             .clipShape(Capsule())
                     }
 
+                    // Controles principales (grabación, cambio de cámara)
                     HStack(spacing: 40) {
                         Button {
                             recorder.switchCamera()
@@ -287,36 +305,33 @@ struct SearchRecorderView: View {
                     }
                     .padding(.bottom, 24)
 
-                    // Additional action bar
+                    // Barra de acciones adicionales
                     HStack(spacing: 30) {
-                        Button("Ver biblioteca") {
-                            showingLibrary = true
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        Button("Ver biblioteca") { showingLibrary = true }
+                            .font(.subheadline)
+                            .foregroundStyle(.white)
 
                         Button("Tomar foto") {
                             recorder.capturePhoto()
                             showingPhoto = true
                         }
                         .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.white)
 
-                        Button("Menú principal") {
-                            dismiss()
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        Button("Menú principal") { dismiss() }
+                            .font(.subheadline)
+                            .foregroundStyle(.white)
                     }
+                    .padding(.bottom, 12)
                 }
             }
             .navigationTitle("Grabar")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear {
-                recorder.setupSession()
-            }
+            .onAppear { recorder.setupSession() }
             .sheet(isPresented: $showingLibrary) {
-                RecorderLibraryView()
+                RecorderLibraryView { item in
+                    selectedItem = item
+                }
             }
             .sheet(isPresented: $showingPhoto) {
                 if let img = recorder.capturedImage {
@@ -329,6 +344,29 @@ struct SearchRecorderView: View {
                         .onTapGesture { showingPhoto = false }
                 }
             }
+            // Preview de reproducción de video (cuando pulse "Reproducir" en la librería)
+            .fullScreenCover(item: $selectedItem) { item in
+                VideoPlayerView(url: item.url)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------
+// Mini-player para un video único
+struct VideoPlayerView: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VideoPlayer(player: AVPlayer(url: url))
+                .ignoresSafeArea()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cerrar") { dismiss() }
+                    }
+                }
         }
     }
 }
