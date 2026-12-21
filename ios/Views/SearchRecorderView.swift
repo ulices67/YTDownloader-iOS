@@ -99,8 +99,13 @@ final class SearchRecorderModel: NSObject, ObservableObject, AVCaptureFileOutput
             elapsedSeconds = 0
 
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let privateFolder = docs.appendingPathComponent("PrivateVideos", isDirectory: true)
+            let fm = FileManager.default
+            if !fm.fileExists(atPath: privateFolder.path) {
+                try? fm.createDirectory(at: privateFolder, withIntermediateDirectories: true, attributes: nil)
+            }
             let filename = "Grabacion_\(Int(Date().timeIntervalSince1970)).mp4"
-            let outputURL = docs.appendingPathComponent(filename)
+            let outputURL = privateFolder.appendingPathComponent(filename)
 
             movieOutput.startRecording(to: outputURL, recordingDelegate: self)
             isRecording = true

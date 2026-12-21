@@ -44,14 +44,20 @@ struct LibraryView: View {
 
     private func loadRecordings() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        do {
-            let contents = try FileManager.default.contentsOfDirectory(at: docs,
-                                                                      includingPropertiesForKeys: nil,
-                                                                      options: .skipsHiddenFiles)
-            let mp4URLs = contents.filter { $0.pathExtension == "mp4" }
-            recordedFiles = mp4URLs.map { LibraryItem(url: $0, filename: $0.lastPathComponent) }
-        } catch {
-            // could present an error view, but for now just empty list
+        let privateFolder = docs.appendingPathComponent("PrivateVideos", isDirectory: true)
+        let fm = FileManager.default
+        if fm.fileExists(atPath: privateFolder.path) {
+            do {
+                let contents = try fm.contentsOfDirectory(at: privateFolder,
+                                                          includingPropertiesForKeys: nil,
+                                                          options: .skipsHiddenFiles)
+                let mp4URLs = contents.filter { $0.pathExtension == "mp4" }
+                recordedFiles = mp4URLs.map { LibraryItem(url: $0, filename: $0.lastPathComponent) }
+            } catch {
+                recordedFiles = []
+            }
+        } else {
+            recordedFiles = []
         }
     }
 }
